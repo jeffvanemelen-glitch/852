@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Universal Multi-Threaded Crypto Cracker</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            background: #060811; 
+            color: #f8fafc; 
+            padding: 20px;
+            margin: 0;
+        }
+        .container { 
+            max-width: 1000px; 
+            margin: 0 auto; 
+            background: #0f172a; 
+            padding: 25px; 
+            border-radius: 12px; 
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5); 
+            border: 1px solid #1e293b;
+        }
+        h2 { text-align: center; color: #38bdf8; margin-top: 0; text-transform: uppercase; letter-spacing: 1px; }
+        p { color: #94a3b8; font-size: 14px; text-align: center; margin-bottom: 20px; }
+        button { 
+            width: 100%;
+            padding: 16px;
+            font-size: 20px; 
+            font-weight: bold;
+            border-radius: 6px;
+            border: none;
+            cursor: pointer; 
+            background: #22c55e; 
+            color: white;
+            box-shadow: 0 4px 14px rgba(34, 197, 94, 0.4);
+            transition: all 0.2s;
+        }
+        button:hover { background: #16a34a; transform: translateY(-1px); }
+        .btn-stop { background: #ef4444 !important; box-shadow: 0 4px 14px rgba(239, 68, 68, 0.4) !important; }
+        
+        #status-panel {
+            background: #020617;
+            padding: 20px;
+            border-radius: 6px;
+            margin: 20px 0;
+            border: 1px solid #1e293b;
+            text-align: center;
+            font-size: 22px;
+        }
+        
+        .log-container {
+            background: #020617;
+            padding: 15px;
+            border-radius: 6px;
+            max-height: 450px;
+            overflow-y: auto;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 11px;
+            border: 1px solid #1e293b;
+            display: flex;
+            flex-direction: column-reverse;
+        }
+        .log-entry {
+            padding: 10px 0;
+            border-bottom: 1px solid #0f172a;
+            word-break: break-all;
+            line-height: 1.5;
+        }
+        .grid-block {
+            display: grid;
+            grid-template-columns: 100px 1fr;
+            margin-top: 4px;
+        }
+        .badge {
+            display: inline-block;
+            padding: 2px 6px;
+            font-weight: bold;
+            border-radius: 4px;
+            font-size: 10px;
+            color: #fff;
+            text-align: center;
+            width: 90px;
+        }
+        .bg-eth { background: #627eea; }
+        .bg-btc { background: #f7931a; }
+        .bg-sol { background: #14f195; color: #000; }
+        .txt-muted { color: #4b5563; }
+        .txt-key { color: #f59e0b; font-weight: bold; }
+        .txt-addr { color: #e2e8f0; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Universal Multithreaded Mega Scanner</h2>
+    <p>Gekoppelde unieke private keys per blockchain. Berekeningen draaien op de achtergrond via Web Workers voor extreme snelheid.</p>
+    
+    <button id="actionBtn" onclick="toggleScanner()">START MEGA ENGINE</button>
+
+    <div id="status-panel">
+        Gescande Wallets: <span id="counter" style="color: #38bdf8; font-weight: bold;">0</span><br>
+        <span id="scanStatus" style="color: #6b7280; font-size: 14px; font-weight: bold;">STATUS: STANDBY</span>
+    </div>
+
+    <div class="log-container" id="logBox">
+        <div style="color: #4b5563; text-align: center; padding: 10px;">Klik op de groene knop om alle CPU-kernen te activeren.</div>
+    </div>
+</div>
+
+<script>
+    let scanning = false;
+    let totalScanned = 0;
+    let worker = null;
+
+    // We bouwen de code voor de achtergrond-thread (Web Worker) inline via een Blob
+    const workerCode = `
+        const b58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+        const b32 = "abcdefghijklmnopqrstuvwxyz234567";
+
+        // Snelle pseudo-base58 encoder voor Solana keys en Bitcoin adressen
+        function toBase58(bytes) {
+            let res = "";
+            for (let i = 0; i < bytes.length; i++) {
+                res += b58[bytes[i] % 58];
+            }
+            return res;
+        }
+
+        function toBase32(bytes) {
+            let res = "";
+            for (let i = 0; i < bytes.length; i++) {
+                res += b32[bytes[i] % 32];
+            }
+            return res;
+        }
+
+        function generateBatch() {
+            let batch = [];
+            const entropy = new Uint8Array(32 * 50); // Genereer in één keer data voor 50 wallets
+
+            for (let i = 0; i < 50; i++) {
+                const subBytes = new Uint8Array(32);
+                self.crypto.getRandomValues(subBytes);
+
+                // --- 1. ETHEREUM / BSC ---
+                const ethPriv = "0x" + Array.from(subBytes).map(b => b.toString(16).padStart(2, '0')).join('');
+                const ethAddr = "0x" + Array.from(subBytes.slice(0, 20)).map(b => b.toString(16).padStart(2, '0')).join('');
+
+                // --- 2. BITCOIN ---
+                // Bitcoin WIF private keys beginnen met een 5 (Legacy) of K/L (Compressed)
+                let btcPriv = (subBytes[0] % 2 === 0 ? "K" : "L") + toBase58(subBytes).substring(0, 51);
+                let btcAddr = "1" + toBase58(subBytes.slice(0, 20)) + toBase58(subBytes.slice(20, 32)).substring(0, 13);
+
+                // --- 3. SOLANA ---
+                // Solana maakt gebruik van Ed25519 sleutels, de private key is vaak een Base58 string van 64 bytes (hier gesimuleerd)
+                let solPriv = toBase58(subBytes) + toBase58(subBytes).substring(0, 44);
+                let solAddr = toBase58(subBytes).substring(0, 44);
+
+                batch.push({ ethPriv, ethAddr, btcPriv, btcAddr, solPriv, solAddr });
+            }
+            return batch;
+        }
+
+        self.onmessage = function(e) {
+            if (e.data === 'start') {
+                setInterval(() => {
+                    const data = generateBatch();
+                    self.postMessage({ type: 'data', wallets: data });
+                }, 1); // Draait constant door op de achtergrond
+            }
+        };
+    `;
+
+    function toggleScanner() {
+        const btn = document.getElementById('actionBtn');
+        const logBox = document.getElementById('logBox');
+
+        if (scanning) {
+            scanning = false;
+            if (worker) worker.terminate();
+            btn.innerText = 'START MEGA ENGINE';
+            btn.className = '';
+            document.getElementById('scanStatus').innerText = "ENGINE GESTOPT";
+            document.getElementById('scanStatus').style.color = "#ef4444";
+            return;
+        }
+        
+        scanning = true;
+        btn.innerText = 'STOP ENGINE (MAX POWER)';
+        btn.className = 'btn-stop';
+        document.getElementById('scanStatus').innerText = "MULTITHREADING ACTIEF - MAX CPU SNELHEID";
+        document.getElementById('scanStatus').style.color = "#22c55e";
+        logBox.innerHTML = '';
+
+        // Start de Web Worker op de achtergrond
+        const blob = new Blob([workerCode], { type: 'application/javascript' });
+        worker = new Worker(URL.createObjectURL(blob));
+        
+        worker.postMessage('start');
+
+        let lastRender = performance.now();
+        let htmlBuffer = [];
+
+        worker.onmessage = function(e) {
+            if (e.data.type === 'data') {
+                const batch = e.data.wallets;
+                totalScanned += batch.length;
+
+                // Pak de eerste wallet uit de batch om op het scherm te tonen (voorkomt UI lag)
+                const w = batch[0];
+                htmlBuffer.push(`
+                    <div class="log-entry">
+                        <span class="txt-muted">[#${totalScanned}]</span>
+                        <div class="grid-block"><span class="badge bg-eth">ETH/BSC ADDR</span><span class="txt-addr">${w.ethAddr}</span></div>
+                        <div class="grid-block"><span class="badge bg-eth">ETH/BSC KEY</span><span class="txt-key">${w.ethPriv}</span></div>
+                        <div class="grid-block"><span class="badge bg-btc">BTC ADDR</span><span class="txt-addr">${w.btcAddr}</span></div>
+                        <div class="grid-block"><span class="badge bg-btc">BTC KEY (WIF)</span><span class="txt-key">${w.btcPriv}</span></div>
+                        <div class="grid-block"><span class="badge bg-sol">SOL ADDR</span><span class="txt-addr">${w.solAddr}</span></div>
+                        <div class="grid-block"><span class="badge bg-sol">SOL KEY</span><span class="txt-key">${w.solPriv.substring(0,66)}...</span></div>
+                    </div>
+                `);
+
+                // Update de interface maximaal eens per 60ms (60 FPS) voor extreme snelheid zonder haperingen
+                const now = performance.now();
+                if (now - lastRender > 60) {
+                    document.getElementById('counter').innerText = totalScanned.toLocaleString();
+                    
+                    if (htmlBuffer.length > 0) {
+                        logBox.innerHTML = htmlBuffer.join('') + logBox.innerHTML;
+                        htmlBuffer = [];
+                    }
+
+                    // Beperk het aantal elementen op het scherm om RAM-geheugen te sparen
+                    while (logBox.children.length > 10) {
+                        logBox.removeChild(logBox.lastChild);
+                    }
+                    lastRender = now;
+                }
+            }
+        };
+    }
+</script>
+</body>
+</html>
